@@ -5,6 +5,7 @@ services:
     container_name: discord-daily-wiki
     restart: unless-stopped
     environment:
+      # One or more webhook URLs, separated by commas - every channel gets the same post
       DISCORD_WEBHOOK_URL: "https://discord.com/api/webhooks/XXXX/YYYY"
       WIKI_PAGE: "https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world"
       TABLE_INDEX: "0"          # 0 = first table with class "wikitable" on the page

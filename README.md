@@ -47,7 +47,7 @@ docker exec discord-daily-wiki python bot.py --now
 
 | Variable | Required | Example | Notes |
 |---|---|---|---|
-| `DISCORD_WEBHOOK_URL` | yes | `https://discord.com/api/webhooks/…` | From step 1 |
+| `DISCORD_WEBHOOK_URL` | yes | `https://discord.com/api/webhooks/…` | From step 1. To post in several channels (or servers), make a webhook in each and list the URLs separated by commas. Every channel gets the same entry |
 | `WIKI_PAGE` | yes | `https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world` | Any Wikipedia page (any language, desktop or mobile link), a Fandom page, or a page on another MediaWiki-based wiki. A bare title means English Wikipedia |
 | `TABLE_INDEX` | no | `0` | Which data table to use: `0` is the first, `1` the second, and so on. Infoboxes and navigation boxes aren't counted. Use `--list` (below) to see them |
 | `POST_TIME` | no | `09:00` | 24-hour clock. Default `09:00` |
@@ -62,6 +62,7 @@ docker exec discord-daily-wiki python bot.py --now
 
 - If the container was off at the scheduled time, it posts as soon as it comes back up that day. It never posts twice on the same day.
 - If Wikipedia or Discord is down, it retries every 10 minutes.
+- With several webhooks, if some channels get the post and others fail, the failures are logged but not retried, so channels that already got it never see a duplicate. It retries only if every channel failed.
 - It goes through every row once, in random order, then starts a new cycle. The first post of a new cycle is never a repeat of the previous day's.
 - The page is downloaded fresh before every post, so changes on the wiki are picked up automatically:
   - **New rows** join the current cycle and the logs say how many appeared.

@@ -20,7 +20,9 @@ import requests
 from bs4 import BeautifulSoup
 
 # ---------------------------------------------------------------- config
-WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+# One or more webhook URLs, separated by commas, spaces or new lines
+WEBHOOK_URLS = list(dict.fromkeys(
+    u for u in re.split(r"[\s,;]+", os.environ.get("DISCORD_WEBHOOK_URL", "")) if u))
 WIKI_PAGE = os.environ.get("WIKI_PAGE", "").strip()
 TABLE_INDEX = int(os.environ.get("TABLE_INDEX", "0"))
 POST_TIME = os.environ.get("POST_TIME", "09:00").strip()
@@ -306,9 +308,9 @@ def build_payload(headers, row, page_title, page_url):
     return payload
 
 
-def send_to_discord(payload):
+def send_to_webhook(url, payload):
     for _ in range(5):
-        r = requests.post(WEBHOOK_URL, json=payload, timeout=30)
+        r = requests.post(url, json=payload, timeout=30)
         if r.status_code == 429:
             wait = float(r.json().get("retry_after", 5))
             log(f"Discord rate limited us, waiting {wait}s")
@@ -320,23 +322,45 @@ def send_to_discord(payload):
     raise RuntimeError("Discord kept rate limiting; giving up for now")
 
 
+def webhook_label(i):
+    return "Webhook" if len(WEBHOOK_URLS) == 1 else f"Webhook {i + 1}"
+
+
+def send_to_discord(payload):
+    """Send to every webhook. Succeeds if at least one channel got the post;
+    channels that already got it aren't retried, so nobody sees a duplicate."""
+    ok, failed = 0, []
+    for i, url in enumerate(WEBHOOK_URLS):
+        try:
+            send_to_webhook(url, payload)
+            ok += 1
+        except (requests.RequestException, RuntimeError) as e:
+            failed.append(f"{webhook_label(i)}: {e}")
+    for f in failed:
+        log(f"Post failed for {f}")
+    if not ok:
+        raise RuntimeError("no webhook accepted the post")
+    return ok
+
+
 # ---------------------------------------------------------------- main
-def check_webhook():
-    """Log which channel the webhook posts to, or why it doesn't work."""
-    try:
-        r = requests.get(WEBHOOK_URL, timeout=30)
-    except requests.RequestException as e:
-        log(f"Webhook check: couldn't reach Discord ({e})")
-        return
-    if r.status_code == 200:
-        d = r.json()
-        log(f"Webhook OK: posting as {d.get('name')!r} to channel ID {d.get('channel_id')}")
-    elif r.status_code in (401, 404):
-        log("Webhook check FAILED: Discord doesn't recognise DISCORD_WEBHOOK_URL - "
-            "it was mistyped or the webhook was deleted. Copy it again from "
-            "Server Settings > Integrations > Webhooks.")
-    else:
-        log(f"Webhook check: Discord returned {r.status_code}: {r.text[:200]}")
+def check_webhooks():
+    """Log which channel each webhook posts to, or why it doesn't work."""
+    for i, url in enumerate(WEBHOOK_URLS):
+        label = webhook_label(i)
+        try:
+            r = requests.get(url, timeout=30)
+        except requests.RequestException as e:
+            log(f"{label} check: couldn't reach Discord ({e})")
+            continue
+        if r.status_code == 200:
+            d = r.json()
+            log(f"{label} OK: posting as {d.get('name')!r} to channel ID {d.get('channel_id')}")
+        elif r.status_code in (401, 404):
+            log(f"{label} check FAILED: Discord doesn't recognise this URL - it was mistyped "
+                "or the webhook was deleted. Copy it again from Server Settings > Integrations > Webhooks.")
+        else:
+            log(f"{label} check: Discord returned {r.status_code}: {r.text[:200]}")
 
 
 def post_once(counts_as_daily=True):
@@ -345,12 +369,13 @@ def post_once(counts_as_daily=True):
     state = load_state()
     row, left = pick_row(rows, state)
     page_url = f"{base}/wiki/{page_title.replace(' ', '_')}"
-    send_to_discord(build_payload(headers, row, page_title, page_url))
+    sent_to = send_to_discord(build_payload(headers, row, page_title, page_url))
     if counts_as_daily:
         state["last_post_date"] = datetime.now(TZ).date().isoformat()
     save_state(state)
     first = row["values"].get(TITLE_COLUMN) or next(iter(row["values"].values()))
-    log(f"Posted: {first!r} (cycle {state.get('cycle', 1)}: {left} of {len(rows)} entries left)")
+    channels = f" to {sent_to} of {len(WEBHOOK_URLS)} channels" if len(WEBHOOK_URLS) > 1 else ""
+    log(f"Posted{channels}: {first!r} (cycle {state.get('cycle', 1)}: {left} of {len(rows)} entries left)")
 
 
 def list_tables():
@@ -377,7 +402,7 @@ def main():
     if "--list" in sys.argv:
         list_tables()
         return
-    if not WEBHOOK_URL:
+    if not WEBHOOK_URLS:
         sys.exit("DISCORD_WEBHOOK_URL must be set")
     try:
         hour, minute = (int(x) for x in POST_TIME.split(":"))
@@ -389,7 +414,7 @@ def main():
         return
 
     log(f"Started. Posting daily at {POST_TIME} {TZ.key} from {WIKI_PAGE} (table {TABLE_INDEX})")
-    check_webhook()
+    check_webhooks()
     if POST_ON_START:
         log("POST_ON_START is on - posting one entry now (the scheduled daily post still happens)")
         try:

@@ -12,7 +12,7 @@
   <Category>Tools: Other:</Category>
   <WebUI/>
   <Icon/>
-  <Config Name="Discord webhook URL" Target="DISCORD_WEBHOOK_URL" Default="" Mode="" Description="Server Settings, then Integrations, then Webhooks, then New Webhook, then Copy Webhook URL" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Discord webhook URL(s)" Target="DISCORD_WEBHOOK_URL" Default="" Mode="" Description="Server Settings, then Integrations, then Webhooks, then New Webhook, then Copy Webhook URL. To post in several channels, paste one URL per channel separated by commas." Type="Variable" Display="always" Required="true" Mask="true"/>
   <Config Name="Wiki page" Target="WIKI_PAGE" Default="https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world" Mode="" Description="Link to the wiki page containing the table" Type="Variable" Display="always" Required="true" Mask="false">https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world</Config>
   <Config Name="Table index" Target="TABLE_INDEX" Default="0" Mode="" Description="0 = first data table on the page, 1 = second, ... (use --list to see them)" Type="Variable" Display="always" Required="false" Mask="false">0</Config>
   <Config Name="Post time" Target="POST_TIME" Default="09:00" Mode="" Description="Time of day to post, 24-hour HH:MM" Type="Variable" Display="always" Required="false" Mask="false">09:00</Config>
