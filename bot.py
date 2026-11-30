@@ -30,6 +30,7 @@ COLUMNS = [c.strip() for c in os.environ.get("COLUMNS", "").split(",") if c.stri
 MESSAGE_PREFIX = os.environ.get("MESSAGE_PREFIX", "").strip()
 EMBED_COLOR = int(os.environ.get("EMBED_COLOR", "3447003"))  # Discord blue
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+POST_ON_START = os.environ.get("POST_ON_START", "true").strip().lower() in ("1", "true", "yes", "on")
 STATE_FILE = DATA_DIR / "state.json"
 
 USER_AGENT = "discord-daily-wiki/1.0 (self-hosted Discord bot)"
@@ -320,14 +321,33 @@ def send_to_discord(payload):
 
 
 # ---------------------------------------------------------------- main
-def post_once():
+def check_webhook():
+    """Log which channel the webhook posts to, or why it doesn't work."""
+    try:
+        r = requests.get(WEBHOOK_URL, timeout=30)
+    except requests.RequestException as e:
+        log(f"Webhook check: couldn't reach Discord ({e})")
+        return
+    if r.status_code == 200:
+        d = r.json()
+        log(f"Webhook OK: posting as {d.get('name')!r} to channel ID {d.get('channel_id')}")
+    elif r.status_code in (401, 404):
+        log("Webhook check FAILED: Discord doesn't recognise DISCORD_WEBHOOK_URL - "
+            "it was mistyped or the webhook was deleted. Copy it again from "
+            "Server Settings > Integrations > Webhooks.")
+    else:
+        log(f"Webhook check: Discord returned {r.status_code}: {r.text[:200]}")
+
+
+def post_once(counts_as_daily=True):
     base, page_title, html = fetch_page_html(WIKI_PAGE)
     headers, rows = extract_rows(html, base, TABLE_INDEX)
     state = load_state()
     row, left = pick_row(rows, state)
     page_url = f"{base}/wiki/{page_title.replace(' ', '_')}"
     send_to_discord(build_payload(headers, row, page_title, page_url))
-    state["last_post_date"] = datetime.now(TZ).date().isoformat()
+    if counts_as_daily:
+        state["last_post_date"] = datetime.now(TZ).date().isoformat()
     save_state(state)
     first = row["values"].get(TITLE_COLUMN) or next(iter(row["values"].values()))
     log(f"Posted: {first!r} (cycle {state.get('cycle', 1)}: {left} of {len(rows)} entries left)")
@@ -365,10 +385,17 @@ def main():
         sys.exit(f"POST_TIME must look like HH:MM, got {POST_TIME!r}")
 
     if "--now" in sys.argv:
-        post_once()
+        post_once(counts_as_daily=False)
         return
 
     log(f"Started. Posting daily at {POST_TIME} {TZ.key} from {WIKI_PAGE} (table {TABLE_INDEX})")
+    check_webhook()
+    if POST_ON_START:
+        log("POST_ON_START is on - posting one entry now (the scheduled daily post still happens)")
+        try:
+            post_once(counts_as_daily=False)
+        except Exception as e:
+            log(f"Startup post failed: {e}")
     next_attempt = 0.0
     while True:
         now = datetime.now(TZ)

@@ -13,6 +13,6 @@ services:
       # TITLE_COLUMN: "Name"    # optional: column used as the embed title
       # COLUMNS: "Name,Area,Countries"  # optional: only show these columns
       # MESSAGE_PREFIX: "Lake of the day:"
-      # POST_ON_START: "true"   # post once immediately when the container starts (testing)
+      POST_ON_START: "true"     # post one entry whenever the container starts (set "false" to stop)
     volumes:
       - /mnt/user/appdata/discord-daily-wiki:/data

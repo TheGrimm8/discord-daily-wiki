@@ -55,6 +55,7 @@ docker exec discord-daily-wiki python bot.py --now
 | `TITLE_COLUMN` | no | `Name` | The column used as the embed's title (must match the header text). Default is the first column |
 | `COLUMNS` | no | `Name,Area,Countries` | Show only these columns. Default is all of them |
 | `MESSAGE_PREFIX` | no | `Lake of the day:` | Text shown above the embed |
+| `POST_ON_START` | no | `true` | Post one entry every time the container starts, on top of the daily post. Default `true`. Set to `false` once you've seen it work, so restarts and updates don't post extra entries |
 | `EMBED_COLOR` | no | `15105570` | Embed colour as a decimal number |
 
 ## Behavior
