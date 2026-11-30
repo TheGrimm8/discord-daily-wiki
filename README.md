@@ -12,11 +12,11 @@ The image is built automatically by GitHub Actions every time this repo changes,
 
 **Option A: template (easiest)**
 
-1. Go to **Docker**, scroll to the bottom and add this to **Template Repositories** (in **Docker Settings** on newer Unraid versions), then **Save**:
+1. Open a terminal on Unraid (the `>_` icon at the top right) and download the template into Unraid's user templates folder:
+   ```bash
+   wget -O /boot/config/plugins/dockerMan/templates-user/my-discord-daily-wiki.xml https://raw.githubusercontent.com/TheGrimm8/discord-daily-wiki/main/unraid-template.xml
    ```
-   https://github.com/TheGrimm8/discord-daily-wiki
-   ```
-2. Go to **Docker → Add Container**. Pick **discord-daily-wiki** from the **Template** dropdown.
+2. Go to **Docker → Add Container**. Pick **discord-daily-wiki** from the **Template** dropdown (under **User templates**).
 3. Paste your webhook URL, set the wiki page, time and timezone, then click **Apply**.
 
 **Option B: no template**
