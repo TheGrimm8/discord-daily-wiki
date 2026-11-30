@@ -1,0 +1,18 @@
+services:
+  wiki-daily:
+    image: ghcr.io/thegrimm8/discord-daily-wiki:latest
+    # build: .   # uncomment to build locally instead of pulling
+    container_name: discord-daily-wiki
+    restart: unless-stopped
+    environment:
+      DISCORD_WEBHOOK_URL: "https://discord.com/api/webhooks/XXXX/YYYY"
+      WIKI_PAGE: "https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world"
+      TABLE_INDEX: "0"          # 0 = first table with class "wikitable" on the page
+      POST_TIME: "09:00"        # 24h clock, in TZ below
+      TZ: "America/New_York"
+      # TITLE_COLUMN: "Name"    # optional: column used as the embed title
+      # COLUMNS: "Name,Area,Countries"  # optional: only show these columns
+      # MESSAGE_PREFIX: "Lake of the day:"
+      # POST_ON_START: "true"   # post once immediately when the container starts (testing)
+    volumes:
+      - /mnt/user/appdata/discord-daily-wiki:/data

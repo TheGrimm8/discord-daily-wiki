@@ -1,0 +1,347 @@
+"""Post one random row from a Wikipedia table to a Discord channel each day.
+
+Configuration is all environment variables (see README.md).
+Run `python bot.py --now` to post one entry immediately (handy for testing).
+"""
+
+import hashlib
+import json
+import os
+import random
+import re
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+from zoneinfo import ZoneInfo
+
+import requests
+from bs4 import BeautifulSoup
+
+# ---------------------------------------------------------------- config
+WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+WIKI_PAGE = os.environ.get("WIKI_PAGE", "").strip()
+TABLE_INDEX = int(os.environ.get("TABLE_INDEX", "0"))
+POST_TIME = os.environ.get("POST_TIME", "09:00").strip()
+TZ = ZoneInfo(os.environ.get("TZ", "UTC"))
+TITLE_COLUMN = os.environ.get("TITLE_COLUMN", "").strip()
+COLUMNS = [c.strip() for c in os.environ.get("COLUMNS", "").split(",") if c.strip()]
+MESSAGE_PREFIX = os.environ.get("MESSAGE_PREFIX", "").strip()
+EMBED_COLOR = int(os.environ.get("EMBED_COLOR", "3447003"))  # Discord blue
+DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+STATE_FILE = DATA_DIR / "state.json"
+
+USER_AGENT = "discord-daily-wiki/1.0 (self-hosted Discord bot)"
+CHECK_EVERY_SECONDS = 30
+RETRY_DELAY_SECONDS = 600
+
+
+def log(msg):
+    print(f"[{datetime.now(TZ):%Y-%m-%d %H:%M:%S %Z}] {msg}", flush=True)
+
+
+# ---------------------------------------------------------------- wikipedia
+def resolve_page(page):
+    """Accept a wiki page URL (Wikipedia, Fandom, any MediaWiki site) or a bare
+    Wikipedia title. Returns (site_base, title)."""
+    if not page.startswith("http"):
+        return "https://en.wikipedia.org", page
+    u = urlparse(page)
+    host = u.netloc.replace(".m.wikipedia.org", ".wikipedia.org")  # mobile links
+    title = ""
+    if "/wiki/" in u.path:
+        title = u.path.split("/wiki/", 1)[1]
+    else:  # e.g. /w/index.php?title=Some_Page
+        title = dict(p.split("=", 1) for p in u.query.split("&") if "=" in p).get("title", "")
+        if not title:  # other layouts, e.g. /title/Some_Page or /Some_Page
+            parts = [p for p in u.path.split("/") if p]
+            title = "/".join(parts[1:]) if len(parts) > 1 else (parts[0] if parts else "")
+    title = unquote(title).replace("_", " ").strip()
+    if not title:
+        raise ValueError(f"Couldn't find a page title in {page!r}")
+    return f"{u.scheme}://{host}", title
+
+
+def fetch_page_html(page):
+    base, title = resolve_page(page)
+    params = {"action": "parse", "page": title, "prop": "text",
+              "format": "json", "formatversion": "2", "redirects": "1"}
+    last_err = None
+    # Wikipedia keeps its API at /w/api.php; Fandom and many others use /api.php
+    for api in (f"{base}/w/api.php", f"{base}/api.php"):
+        try:
+            r = requests.get(api, params=params, headers={"User-Agent": USER_AGENT}, timeout=30)
+            if r.status_code == 404:
+                last_err = f"{api} returned 404"
+                continue
+            r.raise_for_status()
+            data = r.json()
+        except (requests.RequestException, ValueError) as e:
+            last_err = f"{api}: {e}"
+            continue
+        if "error" in data:
+            raise RuntimeError(f"Wiki API error: {data['error'].get('info')}")
+        text = data["parse"]["text"]
+        if isinstance(text, dict):  # older MediaWiki versions
+            text = text.get("*", "")
+        return base, data["parse"]["title"], text
+    raise RuntimeError(f"Couldn't reach a MediaWiki API for {page!r} ({last_err})")
+
+
+# Data tables on Wikipedia use "wikitable"; Fandom uses "article-table"/"fandom-table".
+DATA_TABLE_SELECTOR = "table.wikitable, table.article-table, table.fandom-table, table.sortable"
+SKIP_TABLE_CLASSES = {"infobox", "navbox", "metadata", "ambox", "mbox", "sidebar", "vertical-navbox", "toc"}
+
+
+def find_tables(soup):
+    tables = soup.select(DATA_TABLE_SELECTOR)
+    if tables:
+        return tables
+    # Fallback for wikis that don't tag their tables: any non-layout table with a header row
+    return [t for t in soup.find_all("table")
+            if not SKIP_TABLE_CLASSES & set(t.get("class", []))
+            and t.find("th") and len(t.find_all("tr")) > 2
+            and not t.find_parent("table")]
+
+
+def clean_cell(cell):
+    """Visible text of a cell, without footnote markers or hidden sort keys."""
+    for junk in cell.select("sup.reference, style, .sortkey, .reference, [style*='display:none']"):
+        junk.decompose()
+    text = cell.get_text(" ", strip=True)
+    text = re.sub(r"\[\s*(\d+|[a-z]|citation needed|note \d+)\s*\]", "", text)
+    text = re.sub(r"\s+([,.;:)%])", r"\1", text)
+    text = re.sub(r"([(])\s+", r"\1", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def table_to_grid(table):
+    """Expand rowspan/colspan into a rectangular grid of (cell_tag, is_header)."""
+    grid, pending = [], {}  # pending[(row, col)] = cell carried down by rowspan
+    rows = table.find_all("tr")
+    for r, tr in enumerate(rows):
+        row, c = [], 0
+        cells = tr.find_all(["th", "td"], recursive=False)
+        it = iter(cells)
+        while True:
+            if (r, c) in pending:
+                row.append(pending.pop((r, c)))
+                c += 1
+                continue
+            cell = next(it, None)
+            if cell is None:
+                break
+            span_c = int(re.sub(r"\D", "", cell.get("colspan", "1")) or 1)
+            span_r = int(re.sub(r"\D", "", cell.get("rowspan", "1")) or 1)
+            entry = (cell, cell.name == "th")
+            for dc in range(span_c):
+                row.append(entry)
+                for dr in range(1, span_r):
+                    pending[(r + dr, c + dc)] = entry
+            c += span_c
+        # leftover rowspans past the last real cell
+        while (r, c) in pending:
+            row.append(pending.pop((r, c)))
+            c += 1
+        grid.append(row)
+    return grid
+
+
+def extract_rows(html, base_url, table_index):
+    soup = BeautifulSoup(html, "html.parser")
+    tables = find_tables(soup)
+    if not tables:
+        raise RuntimeError("No data tables found on that page")
+    if table_index >= len(tables):
+        raise RuntimeError(f"TABLE_INDEX={table_index} but the page only has {len(tables)} data table(s)"
+                           " - run `python bot.py --list` to see them")
+    return parse_table(tables[table_index], base_url)
+
+
+def parse_table(table, base_url):
+    grid = table_to_grid(table)
+
+    # Header = last all-<th> row before the data starts (handles 2-row headers)
+    headers, data_start = None, 0
+    for i, row in enumerate(grid):
+        if row and all(is_th for _, is_th in row):
+            headers, data_start = [clean_cell(cell.__copy__()) for cell, _ in row], i + 1
+        elif headers is not None:
+            break
+    if headers is None:
+        headers = [f"Column {i + 1}" for i in range(max(len(r) for r in grid))]
+    headers = [h or f"Column {i + 1}" for i, h in enumerate(headers)]
+
+    rows = []
+    for row in grid[data_start:]:
+        if not any(not is_th for _, is_th in row):
+            continue  # a sub-header row in the middle of the table
+        values, link, image = {}, None, None
+        for i, (cell, _) in enumerate(row):
+            name = headers[i] if i < len(headers) else f"Column {i + 1}"
+            if name in values:
+                continue
+            if link is None:
+                a = cell.find("a", href=re.compile(r"^/wiki/[^:]+$"))
+                if a and (not TITLE_COLUMN or name == TITLE_COLUMN):
+                    link = base_url + a["href"]
+            if image is None:
+                img = cell.find("img")
+                if img and img.get("src") and int(img.get("width", "0") or 0) >= 40:
+                    src = img["src"]
+                    image = "https:" + src if src.startswith("//") else src
+            values[name] = clean_cell(cell.__copy__())
+        if any(values.values()):
+            rows.append({"values": values, "link": link, "image": image})
+    if not rows:
+        raise RuntimeError("Table was found but no data rows could be read from it")
+    return headers, rows
+
+
+def row_key(row):
+    return hashlib.sha1(json.dumps(row["values"], sort_keys=True).encode()).hexdigest()[:16]
+
+
+# ---------------------------------------------------------------- state
+def load_state():
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def save_state(state):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2))
+    tmp.replace(STATE_FILE)
+
+
+def pick_row(rows, state):
+    """Random row that hasn't been posted yet; starts over once all are used."""
+    source = f"{WIKI_PAGE}#{TABLE_INDEX}"
+    if state.get("source") != source:
+        state.clear()
+        state["source"] = source
+    posted = set(state.get("posted", []))
+    candidates = [r for r in rows if row_key(r) not in posted]
+    if not candidates:
+        log(f"All {len(rows)} entries have been posted - starting a new cycle")
+        posted.clear()
+        candidates = [r for r in rows if row_key(r) != state.get("last_key")] or rows
+    choice = random.choice(candidates)
+    posted.add(row_key(choice))
+    state["posted"] = sorted(posted)
+    state["last_key"] = row_key(choice)
+    return choice, len(candidates) - 1
+
+
+# ---------------------------------------------------------------- discord
+def trunc(s, n):
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def build_payload(headers, row, page_title, page_url):
+    vals = row["values"]
+    title_col = TITLE_COLUMN if TITLE_COLUMN in vals else headers[0]
+    shown = COLUMNS or headers
+    embed = {
+        "title": trunc(vals.get(title_col) or "(untitled)", 256),
+        "color": EMBED_COLOR,
+        "fields": [
+            {"name": trunc(h, 256), "value": trunc(vals[h], 1024), "inline": len(vals[h]) < 40}
+            for h in shown if h != title_col and vals.get(h)
+        ][:25],
+        "footer": {"text": trunc(f"From Wikipedia: {page_title}", 2048)},
+    }
+    if row["link"]:
+        embed["url"] = row["link"]
+    if row["image"]:
+        embed["thumbnail"] = {"url": row["image"]}
+    payload = {"embeds": [embed]}
+    if MESSAGE_PREFIX:
+        payload["content"] = trunc(MESSAGE_PREFIX, 2000)
+    return payload
+
+
+def send_to_discord(payload):
+    for _ in range(5):
+        r = requests.post(WEBHOOK_URL, json=payload, timeout=30)
+        if r.status_code == 429:
+            wait = float(r.json().get("retry_after", 5))
+            log(f"Discord rate limited us, waiting {wait}s")
+            time.sleep(wait)
+            continue
+        if r.status_code >= 400:
+            raise RuntimeError(f"Discord returned {r.status_code}: {r.text[:300]}")
+        return
+    raise RuntimeError("Discord kept rate limiting; giving up for now")
+
+
+# ---------------------------------------------------------------- main
+def post_once():
+    base, page_title, html = fetch_page_html(WIKI_PAGE)
+    headers, rows = extract_rows(html, base, TABLE_INDEX)
+    state = load_state()
+    row, left = pick_row(rows, state)
+    page_url = f"{base}/wiki/{page_title.replace(' ', '_')}"
+    send_to_discord(build_payload(headers, row, page_title, page_url))
+    state["last_post_date"] = datetime.now(TZ).date().isoformat()
+    save_state(state)
+    first = row["values"].get(TITLE_COLUMN) or next(iter(row["values"].values()))
+    log(f"Posted: {first!r} ({left} unposted entries left of {len(rows)})")
+
+
+def list_tables():
+    """Print every data table on WIKI_PAGE so you can pick a TABLE_INDEX."""
+    base, page_title, html = fetch_page_html(WIKI_PAGE)
+    tables = find_tables(BeautifulSoup(html, "html.parser"))
+    print(f"{page_title}: {len(tables)} data table(s)\n")
+    for i, t in enumerate(tables):
+        cap = t.find("caption")
+        heading = t.find_previous(["h2", "h3", "h4"])
+        try:
+            headers, rows = parse_table(t, base)
+            sample = next(iter(rows[0]["values"].values()), "")
+            desc = f"{len(rows)} rows | columns: {', '.join(headers)}\n      e.g. {sample!r}"
+        except RuntimeError as e:
+            desc = f"(unreadable: {e})"
+        where = clean_cell(cap.__copy__()) if cap else (clean_cell(heading.__copy__()) if heading else "")
+        print(f"TABLE_INDEX={i}  {where}\n      {desc}\n")
+
+
+def main():
+    if not WIKI_PAGE:
+        sys.exit("WIKI_PAGE must be set")
+    if "--list" in sys.argv:
+        list_tables()
+        return
+    if not WEBHOOK_URL:
+        sys.exit("DISCORD_WEBHOOK_URL must be set")
+    try:
+        hour, minute = (int(x) for x in POST_TIME.split(":"))
+    except ValueError:
+        sys.exit(f"POST_TIME must look like HH:MM, got {POST_TIME!r}")
+
+    if "--now" in sys.argv:
+        post_once()
+        return
+
+    log(f"Started. Posting daily at {POST_TIME} {TZ.key} from {WIKI_PAGE} (table {TABLE_INDEX})")
+    next_attempt = 0.0
+    while True:
+        now = datetime.now(TZ)
+        due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        already = load_state().get("last_post_date") == now.date().isoformat()
+        if now >= due and not already and time.time() >= next_attempt:
+            try:
+                post_once()
+            except Exception as e:  # keep the container alive; retry later today
+                log(f"Post failed: {e} - retrying in {RETRY_DELAY_SECONDS // 60} min")
+                next_attempt = time.time() + RETRY_DELAY_SECONDS
+        time.sleep(CHECK_EVERY_SECONDS)
+
+
+if __name__ == "__main__":
+    main()

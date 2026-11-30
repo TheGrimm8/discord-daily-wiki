@@ -1,0 +1,67 @@
+# discord-daily-wiki
+
+Once a day, picks a random row from a table on a Wikipedia page and posts it to a Discord channel as an embed. It cycles through every row before repeating any.
+
+## 1. Create a Discord webhook
+
+In your server: **Server Settings → Integrations → Webhooks → New Webhook**. Pick the channel, give it a name and avatar if you like, then **Copy Webhook URL**. Treat that URL like a password, because anyone who has it can post to the channel.
+
+## 2. Install on Unraid
+
+The image is built automatically by GitHub Actions every time this repo changes, and published at `ghcr.io/thegrimm8/discord-daily-wiki:latest`.
+
+**Option A: template (easiest)**
+
+1. Go to **Docker**, scroll to the bottom and add this to **Template Repositories** (in **Docker Settings** on newer Unraid versions), then **Save**:
+   ```
+   https://github.com/TheGrimm8/discord-daily-wiki
+   ```
+2. Go to **Docker → Add Container**. Pick **discord-daily-wiki** from the **Template** dropdown.
+3. Paste your webhook URL, set the wiki page, time and timezone, then click **Apply**.
+
+**Option B: no template**
+
+Go to **Docker → Add Container**, set **Repository** to `ghcr.io/thegrimm8/discord-daily-wiki:latest`, add a path mapping from container `/data` to `/mnt/user/appdata/discord-daily-wiki`, and add a variable for each setting in the table below.
+
+**Option C: Docker Compose Manager plugin**
+
+Use the included `docker-compose.yml` after filling in your settings.
+
+**Updates:** push a change to this repo, wait for the Actions build to finish (a couple of minutes), then click **Check for Updates** on the Docker tab and apply the update.
+
+## 3. Pick the table and test it
+
+List every table on your page with its `TABLE_INDEX`, its section heading, its columns and a sample row:
+
+```bash
+docker exec discord-daily-wiki python bot.py --list
+```
+
+Set `TABLE_INDEX` to the one you want and restart the container. Then post one entry right away to test, without waiting for the scheduled time:
+
+```bash
+docker exec discord-daily-wiki python bot.py --now
+```
+
+## Settings
+
+| Variable | Required | Example | Notes |
+|---|---|---|---|
+| `DISCORD_WEBHOOK_URL` | yes | `https://discord.com/api/webhooks/…` | From step 1 |
+| `WIKI_PAGE` | yes | `https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world` | Any Wikipedia page (any language, desktop or mobile link), a Fandom page, or a page on another MediaWiki-based wiki. A bare title means English Wikipedia |
+| `TABLE_INDEX` | no | `0` | Which data table to use: `0` is the first, `1` the second, and so on. Infoboxes and navigation boxes aren't counted. Use `--list` (below) to see them |
+| `POST_TIME` | no | `09:00` | 24-hour clock. Default `09:00` |
+| `TZ` | no | `America/Chicago` | Timezone name. Default `UTC` |
+| `TITLE_COLUMN` | no | `Name` | The column used as the embed's title (must match the header text). Default is the first column |
+| `COLUMNS` | no | `Name,Area,Countries` | Show only these columns. Default is all of them |
+| `MESSAGE_PREFIX` | no | `Lake of the day:` | Text shown above the embed |
+| `EMBED_COLOR` | no | `15105570` | Embed colour as a decimal number |
+
+## Behavior
+
+- If the container was off at the scheduled time, it posts as soon as it comes back up that day. It never posts twice on the same day.
+- If Wikipedia or Discord is down, it retries every 10 minutes.
+- The rows already posted are saved in `/data/state.json`. Delete that file to reset the cycle. Changing `WIKI_PAGE` or `TABLE_INDEX` also resets it automatically.
+- The page is fetched fresh each day, so edits on Wikipedia are picked up.
+- If a row has an image (a flag, a photo and so on), it's shown as the embed thumbnail. Clicking the title opens the linked Wikipedia article.
+- Check the logs with `docker logs discord-daily-wiki`, or use the container's log icon in Unraid.
