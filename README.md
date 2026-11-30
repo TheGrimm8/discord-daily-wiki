@@ -61,7 +61,11 @@ docker exec discord-daily-wiki python bot.py --now
 
 - If the container was off at the scheduled time, it posts as soon as it comes back up that day. It never posts twice on the same day.
 - If Wikipedia or Discord is down, it retries every 10 minutes.
-- The rows already posted are saved in `/data/state.json`. Delete that file to reset the cycle. Changing `WIKI_PAGE` or `TABLE_INDEX` also resets it automatically.
-- The page is fetched fresh each day, so edits on Wikipedia are picked up.
+- It goes through every row once, in random order, then starts a new cycle. The first post of a new cycle is never a repeat of the previous day's.
+- The page is downloaded fresh before every post, so changes on the wiki are picked up automatically:
+  - **New rows** join the current cycle and the logs say how many appeared.
+  - **Edited rows** (for example an updated number) keep their place. A row is recognised by its title and the article it links to, so an edit doesn't make it post again early.
+  - **Removed rows** are dropped from the cycle.
+- Progress is saved in `/data/state.json`. Delete that file to reset the cycle. Changing `WIKI_PAGE` or `TABLE_INDEX` also resets it automatically.
 - If a row has an image (a flag, a photo and so on), it's shown as the embed thumbnail. Clicking the title opens the linked Wikipedia article.
 - Check the logs with `docker logs discord-daily-wiki`, or use the container's log icon in Unraid.

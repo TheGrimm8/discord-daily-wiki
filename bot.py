@@ -199,8 +199,25 @@ def parse_table(table, base_url):
     return headers, rows
 
 
-def row_key(row):
+def content_hash(row):
     return hashlib.sha1(json.dumps(row["values"], sort_keys=True).encode()).hexdigest()[:16]
+
+
+def row_identity(row):
+    """What makes a row 'the same entry' even after its other cells are edited:
+    its title cell plus the article it links to."""
+    vals = row["values"]
+    title = vals.get(TITLE_COLUMN) if TITLE_COLUMN in vals else next(iter(vals.values()), "")
+    return f"{title}|{row['link'] or ''}"
+
+
+def assign_keys(rows):
+    """Give every row a stable key. Rows that share a title/link (e.g. a grouped
+    first column) fall back to a hash of their full contents so they stay distinct."""
+    ids = [row_identity(r) for r in rows]
+    counts = {i: ids.count(i) for i in ids}
+    for row, ident in zip(rows, ids):
+        row["key"] = ident if counts[ident] == 1 else f"{ident}#{content_hash(row)}"
 
 
 # ---------------------------------------------------------------- state
@@ -219,22 +236,45 @@ def save_state(state):
 
 
 def pick_row(rows, state):
-    """Random row that hasn't been posted yet; starts over once all are used."""
+    """Random row that hasn't been posted yet; starts over once all are used.
+    Rows added to the page since last time join the current cycle; rows that
+    were removed are forgotten."""
     source = f"{WIKI_PAGE}#{TABLE_INDEX}"
     if state.get("source") != source:
         state.clear()
         state["source"] = source
+        state["key_version"] = 2
+    assign_keys(rows)
+    current = {r["key"] for r in rows}
     posted = set(state.get("posted", []))
-    candidates = [r for r in rows if row_key(r) not in posted]
+
+    if state.get("key_version") != 2:  # state written by the first version (content hashes)
+        old_to_new = {content_hash(r): r["key"] for r in rows}
+        posted = {old_to_new[k] for k in posted if k in old_to_new}
+        state["known"] = sorted(current)
+        state["key_version"] = 2
+
+    known = set(state.get("known", current))
+    added = current - known
+    if added:
+        log(f"{len(added)} new entr{'y' if len(added) == 1 else 'ies'} on the page since last check")
+    removed = known - current
+    if removed:
+        log(f"{len(removed)} entr{'y' if len(removed) == 1 else 'ies'} no longer on the page")
+    state["known"] = sorted(current)
+
+    posted &= current  # forget rows that disappeared from the table
+    candidates = [r for r in rows if r["key"] not in posted]
     if not candidates:
         log(f"All {len(rows)} entries have been posted - starting a new cycle")
         posted.clear()
-        candidates = [r for r in rows if row_key(r) != state.get("last_key")] or rows
+        state["cycle"] = state.get("cycle", 1) + 1
+        candidates = [r for r in rows if r["key"] != state.get("last_key")] or rows
     choice = random.choice(candidates)
-    posted.add(row_key(choice))
+    posted.add(choice["key"])
     state["posted"] = sorted(posted)
-    state["last_key"] = row_key(choice)
-    return choice, len(candidates) - 1
+    state["last_key"] = choice["key"]
+    return choice, len(current - posted)
 
 
 # ---------------------------------------------------------------- discord
@@ -290,7 +330,7 @@ def post_once():
     state["last_post_date"] = datetime.now(TZ).date().isoformat()
     save_state(state)
     first = row["values"].get(TITLE_COLUMN) or next(iter(row["values"].values()))
-    log(f"Posted: {first!r} ({left} unposted entries left of {len(rows)})")
+    log(f"Posted: {first!r} (cycle {state.get('cycle', 1)}: {left} of {len(rows)} entries left)")
 
 
 def list_tables():
