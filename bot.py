@@ -24,7 +24,7 @@ from bs4 import BeautifulSoup
 WEBHOOK_URLS = list(dict.fromkeys(
     u for u in re.split(r"[\s,;]+", os.environ.get("DISCORD_WEBHOOK_URL", "")) if u))
 WIKI_PAGE = os.environ.get("WIKI_PAGE", "").strip()
-TABLE_INDEX = int(os.environ.get("TABLE_INDEX", "0"))
+TABLE_INDEX = os.environ.get("TABLE_INDEX", "0").strip() or "0"  # "0", "0-25", "0,2,5" or "all"
 POST_TIME = os.environ.get("POST_TIME", "09:00").strip()
 TZ = ZoneInfo(os.environ.get("TZ", "UTC"))
 TITLE_COLUMN = os.environ.get("TITLE_COLUMN", "").strip()
@@ -151,15 +151,50 @@ def table_to_grid(table):
     return grid
 
 
-def extract_rows(html, base_url, table_index):
+def select_tables(spec, count):
+    """Turn a TABLE_INDEX value like "3", "0-25", "0,2,5" or "all" into table numbers."""
+    spec = spec.strip().lower()
+    if spec == "all":
+        return list(range(count))
+    picked = []
+    for part in re.split(r"\s*,\s*", spec):
+        m = re.fullmatch(r"(\d+)\s*-\s*(\d+)", part) or re.fullmatch(r"(\d+)", part)
+        if not m:
+            raise RuntimeError(f"TABLE_INDEX={spec!r} isn't valid - use a number, a range like 0-25, "
+                               "a list like 0,2,5, or all")
+        lo = int(m.group(1))
+        hi = int(m.group(2)) if m.lastindex == 2 else lo
+        if hi >= count:
+            raise RuntimeError(f"TABLE_INDEX={spec!r} asks for table {hi} but the page only has "
+                               f"{count} data table(s) (numbered 0-{count - 1}) - run `python bot.py --list`")
+        picked += [i for i in range(min(lo, hi), max(lo, hi) + 1) if i not in picked]
+    return picked
+
+
+def extract_rows(html, base_url, table_spec):
+    """Rows from every selected table, pooled together. Each row remembers its
+    own table's column headers. Returns (headers of the first table, rows)."""
     soup = BeautifulSoup(html, "html.parser")
     tables = find_tables(soup)
     if not tables:
         raise RuntimeError("No data tables found on that page")
-    if table_index >= len(tables):
-        raise RuntimeError(f"TABLE_INDEX={table_index} but the page only has {len(tables)} data table(s)"
-                           " - run `python bot.py --list` to see them")
-    return parse_table(tables[table_index], base_url)
+    indexes = select_tables(str(table_spec), len(tables))
+    all_rows, first_headers, problems = [], None, []
+    for i in indexes:
+        try:
+            headers, rows = parse_table(tables[i], base_url)
+        except RuntimeError as e:
+            if len(indexes) == 1:
+                raise
+            problems.append(f"table {i}: {e}")
+            continue
+        first_headers = first_headers or headers
+        all_rows += rows
+    if problems:
+        log(f"Skipped {len(problems)} table(s) with no readable rows ({'; '.join(problems)[:300]})")
+    if not all_rows:
+        raise RuntimeError("None of the selected tables had readable rows")
+    return first_headers, all_rows
 
 
 def parse_table(table, base_url):
@@ -196,7 +231,7 @@ def parse_table(table, base_url):
                     image = "https:" + src if src.startswith("//") else src
             values[name] = clean_cell(cell.__copy__())
         if any(values.values()):
-            rows.append({"values": values, "link": link, "image": image})
+            rows.append({"values": values, "link": link, "image": image, "headers": headers})
     if not rows:
         raise RuntimeError("Table was found but no data rows could be read from it")
     return headers, rows
@@ -242,11 +277,11 @@ def pick_row(rows, state):
     """Random row that hasn't been posted yet; starts over once all are used.
     Rows added to the page since last time join the current cycle; rows that
     were removed are forgotten."""
-    source = f"{WIKI_PAGE}#{TABLE_INDEX}"
-    if state.get("source") != source:
+    source = WIKI_PAGE
+    if str(state.get("source", "")).split("#")[0] != source:  # older versions stored "page#table"
         state.clear()
-        state["source"] = source
         state["key_version"] = 2
+    state["source"] = source
     assign_keys(rows)
     current = {r["key"] for r in rows}
     posted = set(state.get("posted", []))
@@ -287,6 +322,7 @@ def trunc(s, n):
 
 def build_payload(headers, row, page_title, page_url):
     vals = row["values"]
+    headers = row.get("headers") or headers
     title_col = TITLE_COLUMN if TITLE_COLUMN in vals else headers[0]
     shown = COLUMNS or headers
     embed = {
@@ -383,6 +419,7 @@ def list_tables():
     base, page_title, html = fetch_page_html(WIKI_PAGE)
     tables = find_tables(BeautifulSoup(html, "html.parser"))
     print(f"{page_title}: {len(tables)} data table(s)\n")
+    header_sets, total = [], 0
     for i, t in enumerate(tables):
         cap = t.find("caption")
         heading = t.find_previous(["h2", "h3", "h4"])
@@ -390,10 +427,28 @@ def list_tables():
             headers, rows = parse_table(t, base)
             sample = next(iter(rows[0]["values"].values()), "")
             desc = f"{len(rows)} rows | columns: {', '.join(headers)}\n      e.g. {sample!r}"
+            header_sets.append((tuple(headers), len(rows)))
+            total += len(rows)
         except RuntimeError as e:
             desc = f"(unreadable: {e})"
+            header_sets.append((None, 0))
         where = clean_cell(cap.__copy__()) if cap else (clean_cell(heading.__copy__()) if heading else "")
         print(f"TABLE_INDEX={i}  {where}\n      {desc}\n")
+
+    # Suggest ranges for runs of tables with the same columns (e.g. one table per letter)
+    runs, start = [], 0
+    for i in range(1, len(header_sets) + 1):
+        if i == len(header_sets) or header_sets[i][0] != header_sets[start][0]:
+            if header_sets[start][0] and i - start > 1:
+                runs.append((start, i - 1, sum(n for _, n in header_sets[start:i])))
+            start = i
+    if runs or len(tables) > 1:
+        print("Suggestions:")
+        for lo, hi, n in runs:
+            print(f"  TABLE_INDEX={lo}-{hi}   tables {lo} to {hi} have the same columns ({n} rows together)")
+        if len(tables) > 1:
+            print(f"  TABLE_INDEX=all    every table on the page ({total} rows together)")
+        print("  You can also list tables, e.g. TABLE_INDEX=0,2,5")
 
 
 def main():

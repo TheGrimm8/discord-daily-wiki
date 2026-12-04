@@ -31,7 +31,7 @@ Use the included `docker-compose.yml` after filling in your settings.
 
 ## 3. Pick the table and test it
 
-List every table on your page with its `TABLE_INDEX`, its section heading, its columns and a sample row:
+List every table on your page with its `TABLE_INDEX`, its section heading, its columns and a sample row. If several tables share the same columns (a list split into A, B, C… sections, for example), it suggests the range that covers them all:
 
 ```bash
 docker exec discord-daily-wiki python bot.py --list
@@ -49,7 +49,7 @@ docker exec discord-daily-wiki python bot.py --now
 |---|---|---|---|
 | `DISCORD_WEBHOOK_URL` | yes | `https://discord.com/api/webhooks/…` | From step 1. To post in several channels (or servers), make a webhook in each and list the URLs separated by commas. Every channel gets the same entry |
 | `WIKI_PAGE` | yes | `https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world` | Any Wikipedia page (any language, desktop or mobile link), a Fandom page, or a page on another MediaWiki-based wiki. A bare title means English Wikipedia |
-| `TABLE_INDEX` | no | `0` | Which data table to use: `0` is the first, `1` the second, and so on. Infoboxes and navigation boxes aren't counted. Use `--list` (below) to see them |
+| `TABLE_INDEX` | no | `0` | Which data table(s) to use: `0` is the first, `1` the second, and so on. A range like `0-25` or a list like `0,2,5` pools several tables into one list (useful for pages split into A, B, C… sections), and `all` uses every table. Infoboxes and navigation boxes aren't counted. Use `--list` (below) to see them and get a suggestion |
 | `POST_TIME` | no | `09:00` | 24-hour clock. Default `09:00` |
 | `TZ` | no | `America/Chicago` | Timezone name. Default `UTC` |
 | `TITLE_COLUMN` | no | `Name` | The column used as the embed's title (must match the header text). Default is the first column |
@@ -68,6 +68,6 @@ docker exec discord-daily-wiki python bot.py --now
   - **New rows** join the current cycle and the logs say how many appeared.
   - **Edited rows** (for example an updated number) keep their place. A row is recognised by its title and the article it links to, so an edit doesn't make it post again early.
   - **Removed rows** are dropped from the cycle.
-- Progress is saved in `/data/state.json`. Delete that file to reset the cycle. Changing `WIKI_PAGE` or `TABLE_INDEX` also resets it automatically.
+- Progress is saved in `/data/state.json`. Delete that file to reset the cycle. Changing `WIKI_PAGE` resets it automatically. Changing `TABLE_INDEX` doesn't: entries already posted stay posted.
 - If a row has an image (a flag, a photo and so on), it's shown as the embed thumbnail. Clicking the title opens the linked Wikipedia article.
 - Check the logs with `docker logs discord-daily-wiki`, or use the container's log icon in Unraid.
