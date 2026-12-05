@@ -8,19 +8,13 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/TheGrimm8/discord-daily-wiki/issues</Support>
   <Project>https://github.com/TheGrimm8/discord-daily-wiki</Project>
-  <Overview>Posts one random row from a Wikipedia (or other MediaWiki/Fandom) table to a Discord channel every day via a webhook. Run "python bot.py --list" in the container console to see which tables a page has.</Overview>
+  <Overview>Posts random rows from Wikipedia, Fandom or other MediaWiki tables to Discord channels on custom schedules. Manage everything (feeds, table picker, webhooks, schedules, colours) from the web panel.</Overview>
   <Category>Tools: Other:</Category>
-  <WebUI/>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <Icon/>
-  <Config Name="Discord webhook URL(s)" Target="DISCORD_WEBHOOK_URL" Default="" Mode="" Description="Server Settings, then Integrations, then Webhooks, then New Webhook, then Copy Webhook URL. To post in several channels, paste one URL per channel separated by commas." Type="Variable" Display="always" Required="true" Mask="true"/>
-  <Config Name="Wiki page" Target="WIKI_PAGE" Default="https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world" Mode="" Description="Link to the wiki page containing the table" Type="Variable" Display="always" Required="true" Mask="false">https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world</Config>
-  <Config Name="Table index" Target="TABLE_INDEX" Default="0" Mode="" Description="Which table(s) to use: 0 = first, 1 = second; a range like 0-25 or a list like 0,2,5 pools several tables; all = every table. Run python bot.py --list in the container console to see them and get a suggestion." Type="Variable" Display="always" Required="false" Mask="false">0</Config>
-  <Config Name="Post time" Target="POST_TIME" Default="09:00" Mode="" Description="Time of day to post, 24-hour HH:MM" Type="Variable" Display="always" Required="false" Mask="false">09:00</Config>
-  <Config Name="Timezone" Target="TZ" Default="America/New_York" Mode="" Description="e.g. America/Chicago, Europe/London" Type="Variable" Display="always" Required="false" Mask="false">America/New_York</Config>
-  <Config Name="Post on start" Target="POST_ON_START" Default="true" Mode="" Description="Post one entry every time the container starts, in addition to the daily post. Set to false once you know it works." Type="Variable" Display="always" Required="false" Mask="false">true</Config>
-  <Config Name="Title column" Target="TITLE_COLUMN" Default="" Mode="" Description="Optional: column header to use as the post title (default: first column)" Type="Variable" Display="advanced" Required="false" Mask="false"/>
-  <Config Name="Columns to show" Target="COLUMNS" Default="" Mode="" Description="Optional: comma-separated column headers to include (default: all)" Type="Variable" Display="advanced" Required="false" Mask="false"/>
-  <Config Name="Message prefix" Target="MESSAGE_PREFIX" Default="" Mode="" Description="Optional: text shown above the post, e.g. Lake of the day:" Type="Variable" Display="advanced" Required="false" Mask="false"/>
-  <Config Name="Embed colour" Target="EMBED_COLOR" Default="3447003" Mode="" Description="Optional: embed colour as a decimal number" Type="Variable" Display="advanced" Required="false" Mask="false">3447003</Config>
-  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/discord-daily-wiki" Mode="rw" Description="Remembers which rows have been posted" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/discord-daily-wiki</Config>
+  <Config Name="Web panel port" Target="8080" Default="8765" Mode="tcp" Description="Port for the web panel on your server" Type="Port" Display="always" Required="true" Mask="false">8765</Config>
+  <Config Name="Web panel password" Target="WEB_PASSWORD" Default="" Mode="" Description="Password to log in to the web panel. If left empty, a password is generated and shown in the container log." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Timezone" Target="TZ" Default="America/New_York" Mode="" Description="Timezone for schedule times, e.g. America/Los_Angeles, America/Chicago, Europe/London" Type="Variable" Display="always" Required="false" Mask="false">America/New_York</Config>
+  <Config Name="Post on start" Target="POST_ON_START" Default="false" Mode="" Description="true = every active feed posts one extra entry whenever the container starts" Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/discord-daily-wiki" Mode="rw" Description="Feeds, their progress and the web panel login" Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/discord-daily-wiki</Config>
 </Container>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · Discord Daily Wiki</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login-page">
+  <form class="login-card" method="post" action="/login">
+    <h1>Discord Daily Wiki</h1>
+    <p class="muted">Enter the web panel password.</p>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    <p id="login-error" class="error-text" hidden>That password isn't right.</p>
+    <button class="btn primary" type="submit">Log in</button>
+    <p class="muted small">Forgot it? It's the <code>WEB_PASSWORD</code> container variable. If you never set one, the container log shows the generated password at startup.</p>
+  </form>
+  <script src="/static/login.js"></script>
+</body>
+</html>

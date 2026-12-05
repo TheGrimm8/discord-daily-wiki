@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discord Daily Wiki</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">Discord Daily Wiki</span>
+    <span class="spacer"></span>
+    <span class="tz muted" id="tz"></span>
+    <a class="btn ghost small" href="/logout">Log out</a>
+  </header>
+
+  <main>
+    <!-- feed list -->
+    <section id="list-view">
+      <div class="page-head">
+        <h1>Feeds</h1>
+        <button class="btn primary" id="new-feed" type="button">+ New feed</button>
+      </div>
+      <div id="feeds" class="feeds"></div>
+    </section>
+
+    <!-- create / edit -->
+    <section id="edit-view" hidden>
+      <div class="page-head">
+        <h1 id="edit-title">New feed</h1>
+        <button class="btn ghost" type="button" data-action="cancel">Back to feeds</button>
+      </div>
+
+      <form id="editor" class="editor" novalidate>
+        <div id="form-error" class="alert" hidden></div>
+
+        <div class="card section">
+          <h2>Basics</h2>
+          <p class="muted">A feed is one wiki list posting to one or more channels on its own schedule.</p>
+          <div class="field">
+            <label for="f-name">Name</label>
+            <input id="f-name" type="text" maxlength="100" placeholder="e.g. Bird of the day">
+            <p class="error-text" data-error="name" hidden></p>
+          </div>
+        </div>
+
+        <div class="card section">
+          <h2>Wiki page and tables</h2>
+          <p class="muted">Paste a link to a Wikipedia, Fandom or other MediaWiki page, then load it to choose which tables to draw entries from.</p>
+          <div class="field">
+            <label for="f-page">Page link</label>
+            <div class="row">
+              <input id="f-page" type="url" placeholder="https://en.wikipedia.org/wiki/List_of_...">
+              <button class="btn" type="button" id="load-tables">Load tables</button>
+            </div>
+            <p class="error-text" data-error="wiki_page" hidden></p>
+          </div>
+          <div id="picker-status" class="hint" hidden></div>
+          <div id="picker" class="picker" hidden></div>
+          <div class="field mt">
+            <label for="f-tables">Tables</label>
+            <input id="f-tables" type="text" placeholder="0">
+            <p class="hint">Filled in by the picker above. You can also type it: a number (0 is the first table), a range like <code>0-25</code>, a list like <code>0,2,5</code>, or <code>all</code>.</p>
+            <p class="error-text" data-error="tables" hidden></p>
+          </div>
+        </div>
+
+        <div class="card section">
+          <h2>Discord channels</h2>
+          <p class="muted">One webhook per channel. In Discord: Server Settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.</p>
+          <div id="hooks" class="stack"></div>
+          <div class="row mt-s">
+            <button class="btn small" type="button" id="add-hook">+ Add webhook</button>
+            <button class="btn small" type="button" id="test-hooks">Test webhooks</button>
+          </div>
+          <p class="hint">Testing only asks Discord which channel each webhook belongs to. Nothing gets posted.</p>
+          <p class="error-text" data-error="webhooks" hidden></p>
+        </div>
+
+        <div class="card section">
+          <h2>Schedule</h2>
+          <p class="muted">Each time listed posts one entry. Add more schedules for different times on different days. Times are in <span class="tz-name"></span>.</p>
+          <div id="schedules" class="stack"></div>
+          <button class="btn small mt-s" type="button" id="add-schedule">+ Add another schedule</button>
+          <p class="error-text" data-error="schedules" hidden></p>
+        </div>
+
+        <div class="card section">
+          <h2>Appearance</h2>
+          <p class="muted">How each post looks in Discord.</p>
+          <div class="field">
+            <label for="f-color-text">Embed colour</label>
+            <div class="color-row">
+              <input id="f-color" type="color" value="#3498db" aria-label="Pick embed colour">
+              <input id="f-color-text" type="text" maxlength="7" value="#3498db">
+            </div>
+            <p class="error-text" data-error="color" hidden></p>
+          </div>
+          <div class="field">
+            <label for="f-prefix">Message above the post <span class="muted">(optional)</span></label>
+            <input id="f-prefix" type="text" maxlength="2000" placeholder="e.g. Bird of the day:">
+          </div>
+          <div class="field">
+            <label for="f-title-col">Title column</label>
+            <select id="f-title-col"></select>
+            <p class="hint" id="title-hint">The column used as each post's headline.</p>
+          </div>
+          <div class="field">
+            <label>Columns to show</label>
+            <div id="columns" class="chips"></div>
+            <p class="hint" id="columns-hint">All columns are shown. Click columns to show only those.</p>
+          </div>
+          <div class="field">
+            <label>Preview</label>
+            <div class="preview" id="preview">
+              <div class="bar"></div>
+              <div class="body">
+                <div class="p-prefix"></div>
+                <div class="p-title"></div>
+                <div class="p-fields"></div>
+                <div class="p-foot"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button class="btn" type="button" data-action="cancel">Cancel</button>
+          <button class="btn primary" type="submit" id="save">Save feed</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="confirm">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="actions">
+      <button class="btn" type="button" value="cancel" id="confirm-no">Cancel</button>
+      <button class="btn primary" type="button" value="ok" id="confirm-yes">OK</button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

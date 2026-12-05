@@ -1,19 +1,14 @@
 services:
-  wiki-daily:
+  discord-daily-wiki:
     image: ghcr.io/thegrimm8/discord-daily-wiki:latest
     # build: .   # uncomment to build locally instead of pulling
     container_name: discord-daily-wiki
     restart: unless-stopped
+    ports:
+      - "8765:8080"             # web panel at http://<server>:8765
     environment:
-      # One or more webhook URLs, separated by commas - every channel gets the same post
-      DISCORD_WEBHOOK_URL: "https://discord.com/api/webhooks/XXXX/YYYY"
-      WIKI_PAGE: "https://en.wikipedia.org/wiki/List_of_largest_lakes_of_the_world"
-      TABLE_INDEX: "0"          # 0 = first table; "0-25", "0,2,5" or "all" pool several (see --list)
-      POST_TIME: "09:00"        # 24h clock, in TZ below
-      TZ: "America/New_York"
-      # TITLE_COLUMN: "Name"    # optional: column used as the embed title
-      # COLUMNS: "Name,Area,Countries"  # optional: only show these columns
-      # MESSAGE_PREFIX: "Lake of the day:"
-      POST_ON_START: "true"     # post one entry whenever the container starts (set "false" to stop)
+      WEB_PASSWORD: "change-me"
+      TZ: "America/Los_Angeles"
+      # POST_ON_START: "true"   # every active feed posts one extra entry on startup
     volumes:
       - /mnt/user/appdata/discord-daily-wiki:/data
