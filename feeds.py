@@ -235,23 +235,42 @@ def assign_keys(rows, title_column=""):
         row["key"] = ident if counts[ident] == 1 else f"{ident}#{content_hash(row)}"
 
 
+KEY_VERSION = 3  # bump when the way rows are identified changes
+
+
 def pick_row(rows, state, source, title_column="", name="feed"):
     """Random row that hasn't been posted yet; starts over once all are used.
     Rows added to the page join the current cycle; removed rows are forgotten."""
     if str(state.get("source", "")).split("#")[0] != source:  # different page: start over
         for k in ("posted", "known", "last_key", "cycle"):
             state.pop(k, None)
-        state["key_version"] = 2
+        state["key_version"] = KEY_VERSION
     state["source"] = source
     assign_keys(rows, title_column)
     current = {r["key"] for r in rows}
     posted = set(state.get("posted", []))
 
-    if state.get("key_version") != 2:  # state written by the very first version
+    version = state.get("key_version", 1)
+    if version == 1:  # state written by the very first version (content hashes)
         old_to_new = {content_hash(r): r["key"] for r in rows}
         posted = {old_to_new[k] for k in posted if k in old_to_new}
+        state["last_key"] = old_to_new.get(state.get("last_key"))
+    elif version == 2:  # keys made before links came only from the title cell
+        by_title = {}
+        for k in current:
+            by_title.setdefault(k.split("|", 1)[0], []).append(k)
+
+        def remap(old):
+            if old in current:
+                return old
+            same_title = by_title.get(str(old).split("|", 1)[0], [])
+            return same_title[0] if len(same_title) == 1 else None
+
+        posted = {m for m in (remap(k) for k in posted) if m}
+        state["last_key"] = remap(state.get("last_key"))
+    if version != KEY_VERSION:
         state["known"] = sorted(current)
-        state["key_version"] = 2
+        state["key_version"] = KEY_VERSION
 
     known = set(state.get("known", current))
     if current - known:

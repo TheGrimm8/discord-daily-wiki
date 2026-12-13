@@ -161,6 +161,30 @@ def extract_rows(html, base_url, table_spec, title_column=""):
     return first_headers, all_rows
 
 
+ARTICLE_HREF = re.compile(r"^/wiki/[^:?#]+(#[^?]*)?$")
+
+
+def title_link(cell, title_text, base_url):
+    """The article link for a row: a link *in the title cell* that has visible
+    text. Skips flag icons and images (they usually link to a country) and
+    footnotes. If the title cell has no link, the row gets no link at all,
+    rather than borrowing one from another column."""
+    if cell is None:
+        return None
+    candidates = []
+    for a in cell.find_all("a", href=ARTICLE_HREF):
+        if a.find_parent("sup") or a.find_parent(class_="reference"):
+            continue
+        text = re.sub(r"\s+", " ", a.get_text(" ", strip=True))
+        if text:
+            candidates.append((text, a["href"]))
+    if not candidates:
+        return None
+    wanted = title_text.strip().lower()
+    exact = [h for t, h in candidates if t.lower() == wanted]
+    return base_url + (exact[0] if exact else candidates[0][1])
+
+
 def parse_table(table, base_url, title_column=""):
     grid = table_to_grid(table)
 
@@ -179,15 +203,12 @@ def parse_table(table, base_url, title_column=""):
     for row in grid[data_start:]:
         if not any(not is_th for _, is_th in row):
             continue  # a sub-header row in the middle of the table
-        values, link, image = {}, None, None
+        values, cells, image = {}, {}, None
         for i, (cell, _) in enumerate(row):
             name = headers[i] if i < len(headers) else f"Column {i + 1}"
             if name in values:
                 continue
-            if link is None:
-                a = cell.find("a", href=re.compile(r"^/wiki/[^:]+$"))
-                if a and (not title_column or name == title_column):
-                    link = base_url + a["href"]
+            cells[name] = cell
             if image is None:
                 img = cell.find("img")
                 if img and img.get("src") and int(img.get("width", "0") or 0) >= 40:
@@ -195,6 +216,8 @@ def parse_table(table, base_url, title_column=""):
                     image = "https:" + src if src.startswith("//") else src
             values[name] = clean_cell(cell.__copy__())
         if any(values.values()):
+            title_name = title_column if title_column in values else headers[0]
+            link = title_link(cells.get(title_name), values.get(title_name, ""), base_url)
             rows.append({"values": values, "link": link, "image": image, "headers": headers})
     if not rows:
         raise RuntimeError("Table was found but no data rows could be read from it")
