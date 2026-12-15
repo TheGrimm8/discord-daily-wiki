@@ -13,7 +13,7 @@ import threading
 import feeds
 import web
 import wiki
-from common import WEB_PORT, env_flag, log
+from common import COMMIT, UPDATED, VERSION, WEB_PORT, env_flag, log
 
 
 def _arg_after(flag):
@@ -62,7 +62,8 @@ def main():
         return
 
     cfg = feeds.load_config()
-    log(f"Started with {len(cfg['feeds'])} feed(s)")
+    built = f", updated {UPDATED[:10]}, commit {COMMIT}" if UPDATED else ", local build"
+    log(f"discord-daily-wiki v{VERSION}{built} - started with {len(cfg['feeds'])} feed(s)")
     for f in cfg["feeds"]:
         state = "paused" if not f.get("enabled", True) else feeds.describe_schedule(f)
         log(f"[{f['name']}] {state}")

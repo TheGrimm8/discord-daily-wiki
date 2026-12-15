@@ -140,11 +140,27 @@ async function refresh() {
     timezone = data.timezone;
     feeds = data.feeds;
     $("tz").textContent = `Times in ${timezone}`;
+    renderVersion(data.app);
     document.querySelectorAll(".tz-name").forEach((n) => { n.textContent = timezone; });
     renderFeeds();
   } catch (e) {
     if (e.message !== "Logged out") toast(`Couldn't load feeds: ${e.message}`, "bad");
   }
+}
+
+function renderVersion(app) {
+  if (!app) return;
+  const v = $("version");
+  let text = `v${app.version}`;
+  if (app.updated) {
+    const day = new Intl.DateTimeFormat(undefined, { timeZone: timezone, year: "numeric", month: "short", day: "numeric" })
+      .format(new Date(app.updated));
+    text += ` · updated ${day}`;
+  } else {
+    text += " · local build";
+  }
+  v.textContent = text;
+  v.title = app.commit ? `Commit ${app.commit}` : "Built locally, not by GitHub";
 }
 
 function renderFeeds() {

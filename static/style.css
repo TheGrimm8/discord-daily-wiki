@@ -72,7 +72,9 @@ h3 { font-size: 0.95rem; }
   top: 0;
   z-index: 5;
 }
-.topbar .brand { font-weight: 650; }
+.topbar .brand-block { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+.topbar .brand { font-weight: 650; white-space: nowrap; }
+.topbar .version { font-size: 0.8rem; white-space: nowrap; }
 .topbar .spacer { flex: 1; }
 .topbar .tz { font-size: 0.85rem; }
 
@@ -362,6 +364,8 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
 @media (max-width: 600px) {
   .topbar { padding: 0.7rem 1rem; }
   .topbar .tz { display: none; }
+  .topbar .brand-block { flex-direction: column; gap: 0; }
+  .topbar .version { font-size: 0.75rem; }
   .facts { grid-template-columns: 1fr; gap: 0 0; }
   .facts dd { margin-bottom: 0.4rem; }
   .feed-actions { width: 100%; }

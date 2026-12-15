@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 import feeds
 import wiki
-from common import DATA_DIR, TZ, log, now
+from common import COMMIT, DATA_DIR, TZ, UPDATED, VERSION, log, now
 from poster import check_webhook
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -74,6 +74,7 @@ def api_list():
     return {
         "timezone": TZ.key,
         "now": now().isoformat(),
+        "app": {"version": VERSION, "updated": UPDATED or None, "commit": COMMIT or None},
         "feeds": [dict(f, status=feeds.feed_status(f)) for f in cfg["feeds"]],
     }
 
